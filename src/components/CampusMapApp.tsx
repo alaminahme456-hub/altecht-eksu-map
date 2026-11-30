@@ -712,10 +712,10 @@ export default function CampusMapApp() {
 
       {routeSummary && routeCoordinates.length > 1 && (
         <div className="absolute inset-x-0 top-[7.5rem] z-[1000] mx-auto w-fit max-w-[92%]">
-          <div className="flex items-center gap-2 rounded-full border bg-white/95 px-4 py-2 text-xs font-semibold shadow-lg">
+          <div className="flex w-full flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-2xl border bg-white/95 px-3 py-2 text-xs font-semibold shadow-lg">
             <Navigation className="h-4 w-4 text-primary" />
             {navigationStatus === 'rerouting' ? 'Recalculating route…' : navigationDestination ? `Navigating to ${navigationDestination.name}` : 'Walking route'} · {deviceHeading !== null ? cardinalDirection(deviceHeading) : 'GPS guidance'} · {formatDistance(routeSummary.distance)}
-            <button onClick={() => void requestCompass()} className="ml-1 text-[10px] font-semibold underline">Compass</button><label className="ml-2 flex items-center gap-1 text-[10px] font-normal"><input type="checkbox" checked={voiceGuidance} onChange={(e) => setVoiceGuidance(e.target.checked)} /> Voice</label><label className="flex items-center gap-1 text-[10px] font-normal"><input type="checkbox" checked={learnPathsConsent} onChange={(e) => setLearnPathsConsent(e.target.checked)} /> Help map paths</label><button onClick={stopNavigation} aria-label="Stop navigation" className="ml-1"><X className="h-4 w-4" /></button>
+            <button onClick={() => void requestCompass()} className="ml-1 text-[10px] font-semibold underline">Compass</button><label className="ml-2 flex items-center gap-1 text-[10px] font-normal"><input type="checkbox" checked={voiceGuidance} onChange={(e) => setVoiceGuidance(e.target.checked)} /> Voice</label><label title="When enabled, this trip’s GPS path geometry is sent for administrator review when you stop or arrive. No name or account details are sent." className="flex items-center gap-1 text-[10px] font-normal"><input type="checkbox" checked={learnPathsConsent} onChange={(e) => setLearnPathsConsent(e.target.checked)} /> Share anonymous path</label><button onClick={stopNavigation} aria-label="Stop navigation" className="ml-1"><X className="h-4 w-4" /></button>
           </div>
         </div>
       )}
