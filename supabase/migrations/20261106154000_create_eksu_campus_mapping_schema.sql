@@ -69,17 +69,3 @@ drop policy if exists "Public can view campus photos" on storage.objects;
 create policy "Public can view campus photos"
 on storage.objects for select to anon, authenticated
 using (bucket_id = 'campus-photos');
-
-
--- Anonymous, opt-in community footpath candidates. Nothing is published until admin approval.
-create table if not exists public."PathSuggestion" (
-  id text primary key,
-  coordinates text not null,
-  "submissionCount" integer not null default 1 check ("submissionCount" >= 1),
-  status text not null default 'pending' check (status in ('pending','approved','rejected')),
-  "createdAt" timestamptz not null default now(),
-  "updatedAt" timestamptz not null default now()
-);
-create index if not exists "PathSuggestion_status_idx" on public."PathSuggestion"(status);
-alter table public."PathSuggestion" enable row level security;
-revoke all on table public."PathSuggestion" from anon, authenticated;
