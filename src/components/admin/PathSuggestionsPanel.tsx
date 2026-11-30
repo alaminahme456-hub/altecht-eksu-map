@@ -58,7 +58,7 @@ export default function PathSuggestionsPanel() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="font-semibold">Community path suggestions</h2>
-          <p className="text-xs text-muted-foreground">Only opt-in GPS traces appear here. Nothing becomes an official route until you approve it.</p>
+          <p className="text-xs text-muted-foreground">Anonymous GPS deviations collected during active navigation appear here for review. Nothing becomes an official route until you approve it.</p>
         </div>
         <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}><RefreshCw className="mr-1 h-3.5 w-3.5" /> Refresh</Button>
       </div>
