@@ -51,3 +51,18 @@ model Photo {
   @@index([locationId])
   @@map("Photo")
 }
+
+
+// Consent-based community observations of campus footpaths.
+// Raw observations are stored as anonymous geometry only; admins decide what becomes official.
+model PathSuggestion {
+  id              String   @id @default(cuid())
+  coordinates     String
+  submissionCount Int      @default(1)
+  status          String   @default("pending")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([status])
+  @@map("PathSuggestion")
+}
