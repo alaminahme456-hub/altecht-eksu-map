@@ -44,6 +44,7 @@ import QualityPanel from '@/components/admin/QualityPanel'
 import ImportExportPanel from '@/components/admin/ImportExportPanel'
 import WifiCoveragePanel from '@/components/admin/WifiCoveragePanel'
 import VisitorAnalyticsPanel from '@/components/admin/VisitorAnalyticsPanel'
+import PathSuggestionsPanel from '@/components/admin/PathSuggestionsPanel'
 
 export default function AdminApp() {
   const [authed, setAuthed] = useState<boolean | null>(null)
@@ -359,6 +360,7 @@ export default function AdminApp() {
                   <TabsTrigger value="data" className="shrink-0 whitespace-nowrap text-xs">Import / Export</TabsTrigger>
                   <TabsTrigger value="wifi" className="shrink-0 whitespace-nowrap text-xs">Smart School Wi-Fi</TabsTrigger>
                   <TabsTrigger value="visitors" className="shrink-0 whitespace-nowrap text-xs">Visitors</TabsTrigger>
+                  <TabsTrigger value="paths" className="shrink-0 whitespace-nowrap text-xs">Path review</TabsTrigger>
                 </TabsList>
               </div>
             </div>
@@ -494,6 +496,11 @@ export default function AdminApp() {
             {/* ------- Visitor analytics ------- */}
             <TabsContent value="visitors">
               <VisitorAnalyticsPanel />
+            </TabsContent>
+
+            {/* ------- Community path moderation ------- */}
+            <TabsContent value="paths">
+              <PathSuggestionsPanel />
             </TabsContent>
           </Tabs>
         )}
