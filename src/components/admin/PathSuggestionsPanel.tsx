@@ -71,7 +71,7 @@ export default function PathSuggestionsPanel() {
             <article key={item.id} className="rounded-xl border bg-card p-3">
               <div className="flex items-center justify-between gap-2">
                 <p className="flex items-center gap-2 text-sm font-semibold"><Route className="h-4 w-4" /> Candidate footpath</p>
-                <Badge variant="secondary">{item.submissionCount} report{item.submissionCount === 1 ? '' : 's'}</Badge>
+                <Badge variant="secondary">{item.submissionCount} submission{item.submissionCount === 1 ? '' : 's'}</Badge>
               </div>
               <p className="mt-2 text-xs text-muted-foreground">{item.coordinates.length} GPS points · Submitted {new Date(item.createdAt).toLocaleDateString()}</p>
               <p className="mt-1 break-all font-mono text-[10px] text-muted-foreground">Start {item.coordinates[0]?.[0]?.toFixed(5)}, {item.coordinates[0]?.[1]?.toFixed(5)} · End {item.coordinates[item.coordinates.length - 1]?.[0]?.toFixed(5)}, {item.coordinates[item.coordinates.length - 1]?.[1]?.toFixed(5)}</p>
