@@ -725,7 +725,6 @@ export default function CampusMapApp() {
             <button onClick={() => void requestCompass()} className="ml-1 text-[10px] font-semibold underline">Compass</button><label className="ml-2 flex items-center gap-1 text-[10px] font-normal"><input type="checkbox" checked={voiceGuidance} onChange={(e) => setVoiceGuidance(e.target.checked)} /> Voice</label><button onClick={stopNavigation} aria-label="Stop navigation" className="ml-1"><X className="h-4 w-4" /></button>
           </div>
         </div>
-      )}
         <p className="mx-auto mt-1 w-fit max-w-[92%] rounded-lg bg-white/90 px-2.5 py-1 text-center text-[10px] text-stone-600 shadow-sm">While navigation is active, anonymous GPS deviations may be used to suggest missing campus paths. An administrator must approve every suggestion before it appears on the map.</p>
       )}
 
