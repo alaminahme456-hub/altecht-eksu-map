@@ -59,24 +59,40 @@ export async function PATCH(req: NextRequest) {
   let body: { id?: string; decision?: string }
   try { body = await req.json() } catch { return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 }) }
   if (!body.id || !['approve', 'reject'].includes(body.decision ?? '')) return NextResponse.json({ error: 'A suggestion ID and approve/reject decision are required.' }, { status: 422 })
-  const suggestion = await db.pathSuggestion.findUnique({ where: { id: body.id } })
-  if (!suggestion || suggestion.status !== 'pending') return NextResponse.json({ error: 'Pending path suggestion not found.' }, { status: 404 })
-  if (body.decision === 'reject') {
-    await db.pathSuggestion.update({ where: { id: suggestion.id }, data: { status: 'rejected' } })
-    return NextResponse.json({ ok: true, decision: 'rejected' })
+  try {
+    await db.$transaction(async (tx) => {
+      const suggestion = await tx.pathSuggestion.findUnique({ where: { id: body.id } })
+      if (!suggestion || suggestion.status !== 'pending') throw new Error('ALREADY_REVIEWED')
+
+      // Claim the pending item inside the transaction so two admins cannot
+      // approve it concurrently and create duplicate official pathways.
+      const claimed = await tx.pathSuggestion.updateMany({
+        where: { id: suggestion.id, status: 'pending' },
+        data: { status: body.decision === 'reject' ? 'rejected' : 'approved' },
+      })
+      if (claimed.count !== 1) throw new Error('ALREADY_REVIEWED')
+
+      if (body.decision === 'approve') {
+        const points = JSON.parse(suggestion.coordinates) as Point[]
+        const coordinates: [number, number][] = points.map(([lat, lng]) => [lng, lat])
+        const middle = points[Math.floor(points.length / 2)]
+        await tx.location.create({
+          data: {
+            name: `Community footpath (${suggestion.submissionCount} submission${suggestion.submissionCount === 1 ? '' : 's'})`,
+            category: 'Roads and pathways',
+            description: 'Community-observed path, reviewed and approved by an EKSU Map administrator.',
+            lat: middle[0], lng: middle[1], geometryType: 'polyline',
+            coordinates: JSON.stringify(coordinates), status: 'verified', source: 'admin',
+          },
+        })
+      }
+    })
+    return NextResponse.json({ ok: true, decision: body.decision === 'approve' ? 'approved' : 'rejected' })
+  } catch (error) {
+    if (error instanceof Error && error.message === 'ALREADY_REVIEWED') {
+      return NextResponse.json({ error: 'This path suggestion has already been reviewed.' }, { status: 409 })
+    }
+    console.error('[PATCH /api/path-suggestions] Review failed:', error)
+    return NextResponse.json({ error: 'Could not save the path review.' }, { status: 500 })
   }
-  const points = JSON.parse(suggestion.coordinates) as Point[]
-  const coordinates: [number, number][] = points.map(([lat, lng]) => [lng, lat])
-  const middle = points[Math.floor(points.length / 2)]
-  await db.location.create({
-    data: {
-      name: `Community footpath (${suggestion.submissionCount} submission${suggestion.submissionCount === 1 ? '' : 's'})`,
-      category: 'Roads and pathways',
-      description: 'Community-observed path, reviewed and approved by an EKSU Map administrator.',
-      lat: middle[0], lng: middle[1], geometryType: 'polyline',
-      coordinates: JSON.stringify(coordinates), status: 'verified', source: 'admin',
-    },
-  })
-  await db.pathSuggestion.update({ where: { id: suggestion.id }, data: { status: 'approved' } })
-  return NextResponse.json({ ok: true, decision: 'approved' })
 }
