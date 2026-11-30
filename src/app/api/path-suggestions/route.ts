@@ -70,7 +70,7 @@ export async function PATCH(req: NextRequest) {
   const middle = points[Math.floor(points.length / 2)]
   await db.location.create({
     data: {
-      name: `Community footpath (${suggestion.submissionCount} report${suggestion.submissionCount === 1 ? '' : 's'})`,
+      name: `Community footpath (${suggestion.submissionCount} submission${suggestion.submissionCount === 1 ? '' : 's'})`,
       category: 'Roads and pathways',
       description: 'Community-observed path, reviewed and approved by an EKSU Map administrator.',
       lat: middle[0], lng: middle[1], geometryType: 'polyline',
