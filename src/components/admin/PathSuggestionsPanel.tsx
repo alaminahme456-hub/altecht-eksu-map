@@ -74,7 +74,7 @@ export default function PathSuggestionsPanel() {
                 <Badge variant="secondary">{item.submissionCount} report{item.submissionCount === 1 ? '' : 's'}</Badge>
               </div>
               <p className="mt-2 text-xs text-muted-foreground">{item.coordinates.length} GPS points · Submitted {new Date(item.createdAt).toLocaleDateString()}</p>
-              <p className="mt-1 break-all font-mono text-[10px] text-muted-foreground">Start {item.coordinates[0]?.[0]?.toFixed(5)}, {item.coordinates[0]?.[1]?.toFixed(5)} · End {item.coordinates.at(-1)?.[0]?.toFixed(5)}, {item.coordinates.at(-1)?.[1]?.toFixed(5)}</p>
+              <p className="mt-1 break-all font-mono text-[10px] text-muted-foreground">Start {item.coordinates[0]?.[0]?.toFixed(5)}, {item.coordinates[0]?.[1]?.toFixed(5)} · End {item.coordinates[item.coordinates.length - 1]?.[0]?.toFixed(5)}, {item.coordinates[item.coordinates.length - 1]?.[1]?.toFixed(5)}</p>
               <div className="mt-3 flex gap-2">
                 <Button size="sm" onClick={() => void decide(item.id, 'approve')} disabled={busy !== null}><Check className="mr-1 h-3.5 w-3.5" /> Approve route</Button>
                 <Button size="sm" variant="outline" onClick={() => void decide(item.id, 'reject')} disabled={busy !== null}><X className="mr-1 h-3.5 w-3.5" /> Reject</Button>
