@@ -23,7 +23,7 @@ export async function GET() {
   return NextResponse.json({ suggestions: suggestions.map((s) => ({ ...s, coordinates: JSON.parse(s.coordinates) as Point[] })) })
 }
 
-// Anonymous geometry only. The client sends this endpoint only after explicit opt-in.
+// Anonymous geometry only. The client submits accurate off-route GPS segments only while active navigation is running; every suggestion remains pending until an administrator approves it.
 export async function POST(req: NextRequest) {
   let body: unknown
   try { body = await req.json() } catch { return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 }) }
