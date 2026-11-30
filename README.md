@@ -106,3 +106,30 @@ scripts/seed.ts        # idempotent sample-data seeder
 ## License & attribution
 
 Map tiles © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors. Campus data belongs to the ALTECH EKSU survey team.
+
+
+## EKSU Smart Navigation
+
+The integrated smart-navigation experience includes:
+- Live route progress: the completed part of a walking route is trimmed as accurate GPS fixes advance.
+- Compass-aware direction prompts using device orientation when available and GPS course/movement as a fallback.
+- Spoken straight, left, right, and wrong-way instructions, with voice controls in the navigation banner.
+- Automatic off-route detection and walking-route recalculation.
+- Optional, explicit consent to submit anonymous off-route GPS traces for campus-path discovery.
+- An administrator-only **Community routes** review tab. A suggested path must be reported by at least two different browser sessions and be physically verified by an administrator before it is added as a verified campus walkway.
+
+### Database migration
+
+Before enabling community route learning in a deployment, apply
+`supabase/migrations/20261130120000_add_community_route_observations.sql`
+to the Supabase project. It also adds the `parentLocationId` and `wifiStatus`
+columns expected by the current Location data model. The server-side API uses
+`SUPABASE_SECRET_KEY`; the new observation table is not readable or writable
+by anonymous/authenticated Supabase clients.
+
+### Local checks
+
+Run `bun test` for the smart-navigation geometry tests, then `bun run lint`
+and `bun run build`. Device compass and GPS behavior still needs real-device
+testing over HTTPS; browser/device emulation cannot validate physical heading
+or GPS accuracy.

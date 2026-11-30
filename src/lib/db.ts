@@ -166,7 +166,35 @@ async function deletePhoto(args: Query): Promise<Row> {
   return normalizeDates(rows[0])
 }
 
+async function findCommunityRouteObservations(args: Query = {}): Promise<Row[]> {
+  const query: Record<string, string> = filters(args.where as Query)
+  query.order = 'submittedAt.desc'
+  return request<Row[]>('CommunityRouteObservation', query)
+}
+
+async function createCommunityRouteObservation(args: Query): Promise<void> {
+  await request('CommunityRouteObservation', { on_conflict: 'routeKey,contributorHash' }, {
+    method: 'POST',
+    prefer: 'resolution=ignore-duplicates,return=minimal',
+    body: { id: randomUUID(), ...(args as Row) },
+  })
+}
+
+async function updateCommunityRouteObservations(args: Query): Promise<{ count: number }> {
+  const rows = await request<Row[]>('CommunityRouteObservation', filters(args.where as Query), {
+    method: 'PATCH',
+    prefer: 'return=representation',
+    body: args.data as Row,
+  })
+  return { count: rows?.length ?? 0 }
+}
+
 export const db = {
+  communityRouteObservation: {
+    findMany: findCommunityRouteObservations,
+    create: createCommunityRouteObservation,
+    updateMany: updateCommunityRouteObservations,
+  },
   location: {
     findMany,
     findFirst,

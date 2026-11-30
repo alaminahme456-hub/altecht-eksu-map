@@ -29,12 +29,15 @@ import {
   Share2,
   ShieldCheck,
   TriangleAlert,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react'
 import { CATEGORIES, categoryMeta } from '@/lib/categories'
 import { EKSU_CAMPUS_CENTER, formatDistance, haversineMeters, pathLengthMeters } from '@/lib/geo'
 import type { LocationDTO } from '@/lib/types'
 import { routeOnRecordedPaths } from '@/lib/path-routing'
+import { bearingBetween, cardinalDirection, nearestRouteIndex, remainingRoute, signedBearingDifference } from '@/lib/smart-navigation'
 import type { FlyTarget, MapCoreProps } from '@/components/map/MapCore'
 import SurveyPanel from '@/components/map/SurveyPanel'
 import CommunityPanel from '@/components/map/CommunityPanel'
@@ -74,7 +77,20 @@ export default function CampusMapApp() {
   const [routeError, setRouteError] = useState<string | null>(null)
   const [navigationDestination, setNavigationDestination] = useState<LocationDTO | null>(null)
   const [navigationStatus, setNavigationStatus] = useState<'active' | 'rerouting' | null>(null)
+  const [headingDegrees, setHeadingDegrees] = useState<number | null>(null)
+  const [compassEnabled, setCompassEnabled] = useState(false)
+  const [voiceEnabled, setVoiceEnabled] = useState(true)
+  const [routeConsentOpen, setRouteConsentOpen] = useState(false)
+  const [pendingRouteDestination, setPendingRouteDestination] = useState<LocationDTO | null>(null)
+  const [routeLearningConsent, setRouteLearningConsent] = useState<boolean | null>(null)
   const routeCoordinatesRef = useRef<[number, number][]>([])
+  const routeProgressIndexRef = useRef(0)
+  const headingRef = useRef<number | null>(null)
+  const lastGpsFixRef = useRef<{ lat: number; lng: number; at: number } | null>(null)
+  const lastInstructionRef = useRef<{ text: string; at: number }>({ text: '', at: 0 })
+  const routeLearningConsentRef = useRef(false)
+  const routeObservationRef = useRef<[number, number][]>([])
+  const offRouteFixCountRef = useRef(0)
   const reroutingRef = useRef(false)
   const lastOffRouteAlertRef = useRef(0)
   const [showLegend, setShowLegend] = useState(false)
@@ -192,8 +208,14 @@ export default function CampusMapApp() {
 
   const buildRoute = async (
     destination: LocationDTO,
-    originOverride?: { lat: number; lng: number; accuracy?: number }
+    originOverride?: { lat: number; lng: number; accuracy?: number },
+    consentResolved = false
   ) => {
+    if (!consentResolved && routeLearningConsent === null) {
+      setPendingRouteDestination(destination)
+      setRouteConsentOpen(true)
+      return
+    }
     let origin = originOverride ?? userPos
     setRouteError(null)
     if (!origin) {
@@ -211,12 +233,21 @@ export default function CampusMapApp() {
     }
     setRouteLoading(true)
     try {
+      if (!navigationDestination) {
+        headingRef.current = null
+        setHeadingDegrees(null)
+        lastGpsFixRef.current = null
+        lastInstructionRef.current = { text: '', at: 0 }
+      }
       // Prefer the real campus walkways surveyed and saved by administrators.
       const recordedRoute = routeOnRecordedPaths(locations, origin, { lat: destination.lat, lng: destination.lng })
       if (recordedRoute) {
         setRouteCoordinates(recordedRoute.coordinates)
         setRouteSummary({ distance: recordedRoute.distance, duration: recordedRoute.distance / 1.25 })
         routeCoordinatesRef.current = recordedRoute.coordinates
+        routeProgressIndexRef.current = 0
+        routeObservationRef.current = []
+        offRouteFixCountRef.current = 0
         reroutingRef.current = false
         lastOffRouteAlertRef.current = 0
         setNavigationDestination(destination)
@@ -242,6 +273,9 @@ export default function CampusMapApp() {
       if (route.length < 2) throw new Error('The walking route could not be drawn.')
       setRouteCoordinates(route)
       routeCoordinatesRef.current = route
+      routeProgressIndexRef.current = 0
+      routeObservationRef.current = []
+      offRouteFixCountRef.current = 0
       setRouteSummary({ distance: Number(data.trip.summary.length) * 1000, duration: Number(data.trip.summary.time) })
       reroutingRef.current = false
       lastOffRouteAlertRef.current = 0
@@ -258,12 +292,10 @@ export default function CampusMapApp() {
       setRouteError(error instanceof Error ? error.message : 'Could not calculate a walking route.')
     } finally { setRouteLoading(false) }
   }
-
-
-  routeCoordinatesRef.current = routeCoordinates
+ 
 
   const speakNavigation = (message: string) => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return
+    if (!voiceEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) return
     window.speechSynthesis.cancel()
     const speech = new SpeechSynthesisUtterance(message)
     speech.lang = 'en-NG'
@@ -288,6 +320,56 @@ export default function CampusMapApp() {
     return min
   }
 
+  const submitRouteObservation = async () => {
+    const points = routeObservationRef.current
+    if (!routeLearningConsentRef.current || points.length < 4) return
+    try {
+      let sessionToken = sessionStorage.getItem('eksu-route-session')
+      if (!sessionToken) {
+        sessionToken = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+          ? crypto.randomUUID()
+          : `route-${Date.now()}-${Math.random().toString(36).slice(2)}`
+        sessionStorage.setItem('eksu-route-session', sessionToken)
+      }
+      const response = await fetch('/api/community/routes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ consent: true, sessionToken, points }),
+        keepalive: true,
+      })
+      if (response.ok) routeObservationRef.current = []
+    } catch { /* Route learning must never interrupt turn-by-turn navigation. */ }
+  }
+
+  const enableCompass = async () => {
+    try {
+      const orientation = DeviceOrientationEvent as typeof DeviceOrientationEvent & { requestPermission?: () => Promise<string> }
+      if (typeof orientation.requestPermission === 'function') {
+        const permission = await orientation.requestPermission()
+        if (permission !== 'granted') return
+      }
+      setCompassEnabled(true)
+    } catch { setGeoError('Compass access is unavailable on this device. GPS direction guidance will still work while moving.') }
+  }
+
+  useEffect(() => {
+    if (!navigationDestination || !compassEnabled) return
+    const handleOrientation = (event: DeviceOrientationEvent) => {
+      const iosHeading = (event as DeviceOrientationEvent & { webkitCompassHeading?: number }).webkitCompassHeading
+      const value = typeof iosHeading === 'number' ? iosHeading : event.absolute && typeof event.alpha === 'number' ? (360 - event.alpha + 360) % 360 : null
+      if (value !== null && Number.isFinite(value)) {
+        headingRef.current = value
+        setHeadingDegrees(value)
+      }
+    }
+    window.addEventListener('deviceorientation', handleOrientation as EventListener)
+    window.addEventListener('deviceorientationabsolute', handleOrientation as EventListener)
+    return () => {
+      window.removeEventListener('deviceorientation', handleOrientation as EventListener)
+      window.removeEventListener('deviceorientationabsolute', handleOrientation as EventListener)
+    }
+  }, [navigationDestination, compassEnabled])
+
   useEffect(() => {
     if (!navigationDestination || !navigator.geolocation) {
       setNavigationStatus(null)
@@ -301,11 +383,27 @@ export default function CampusMapApp() {
         accuracy: position.coords.accuracy,
       }
       setUserPos(current)
+      const previousFix = lastGpsFixRef.current
+      let movementHeading: number | null = null
+      if (previousFix) {
+        const moved = haversineMeters(previousFix.lat, previousFix.lng, current.lat, current.lng)
+        if (moved >= 4) movementHeading = bearingBetween(previousFix, current)
+      }
+      if (movementHeading !== null && (!compassEnabled || headingRef.current === null)) {
+        headingRef.current = movementHeading
+        setHeadingDegrees(movementHeading)
+      }
+      lastGpsFixRef.current = { lat: current.lat, lng: current.lng, at: Date.now() }
+      if (typeof position.coords.heading === 'number' && position.coords.speed !== null && position.coords.speed > 0.5 && (!compassEnabled || headingRef.current === null)) {
+        headingRef.current = position.coords.heading
+        setHeadingDegrees(position.coords.heading)
+      }
       // Ignore noisy fixes so a weak GPS signal does not trigger false reroutes.
       if (current.accuracy > 35) return
 
       const remaining = haversineMeters(current.lat, current.lng, destination.lat, destination.lng)
       if (remaining <= 18) {
+        void submitRouteObservation()
         setNavigationDestination(null)
         setNavigationStatus(null)
         setRouteCoordinates([])
@@ -314,14 +412,55 @@ export default function CampusMapApp() {
         return
       }
 
-      const offRouteBy = distanceToRouteMeters(current, routeCoordinatesRef.current)
-      if (offRouteBy > 35 && !reroutingRef.current) {
+      const fullRoute = routeCoordinatesRef.current
+      const progressIndex = nearestRouteIndex(current, fullRoute, routeProgressIndexRef.current)
+      routeProgressIndexRef.current = progressIndex
+      if (fullRoute.length > 1) setRouteCoordinates(remainingRoute(fullRoute, progressIndex, current))
+
+      const lookAhead = fullRoute[Math.min(fullRoute.length - 1, progressIndex + 3)]
+      const directionHeading = headingRef.current ?? movementHeading
+      if (lookAhead && directionHeading !== null && (compassEnabled || movementHeading !== null)) {
+        const desiredBearing = bearingBetween(current, { lat: lookAhead[0], lng: lookAhead[1] })
+        const difference = signedBearingDifference(desiredBearing, directionHeading)
+        const instruction = Math.abs(difference) > 145
+          ? 'You are going the wrong way. Turn back.'
+          : difference > 32 ? 'Turn right to stay on the route.'
+          : difference < -32 ? 'Turn left to stay on the route.'
+          : 'Continue straight ahead.'
+        const now = Date.now()
+        if (instruction !== lastInstructionRef.current.text || now - lastInstructionRef.current.at > 18000) {
+          if (now - lastInstructionRef.current.at > 4500) {
+            speakNavigation(instruction)
+            lastInstructionRef.current = { text: instruction, at: now }
+          }
+        }
+      }
+
+      const offRouteBy = distanceToRouteMeters(current, fullRoute)
+      if (offRouteBy > 22) {
+        offRouteFixCountRef.current += 1
+        if (routeLearningConsentRef.current) {
+          const previous = routeObservationRef.current[routeObservationRef.current.length - 1]
+          if (!previous || haversineMeters(previous[0], previous[1], current.lat, current.lng) >= 6) {
+            routeObservationRef.current.push([current.lat, current.lng])
+            if (routeObservationRef.current.length > 100) routeObservationRef.current.shift()
+          }
+        }
+      } else {
+        offRouteFixCountRef.current = 0
+        if (offRouteBy < 15 && routeObservationRef.current.length >= 4) void submitRouteObservation()
+        else if (offRouteBy < 15) routeObservationRef.current = []
+      }
+
+      const shouldReroute = offRouteBy > 22 && offRouteFixCountRef.current >= (routeLearningConsentRef.current ? 4 : 3)
+      if (shouldReroute && !reroutingRef.current) {
         const now = Date.now()
         if (now - lastOffRouteAlertRef.current < 12000) return
         lastOffRouteAlertRef.current = now
         reroutingRef.current = true
         setNavigationStatus('rerouting')
-        speakNavigation('You are off route. Recalculating.')
+        if (routeObservationRef.current.length >= 4) void submitRouteObservation()
+        speakNavigation('You are off route. Recalculating a walking route from your current location.')
         void buildRoute(destination, current).finally(() => {
           reroutingRef.current = false
           setNavigationStatus('active')
@@ -332,13 +471,17 @@ export default function CampusMapApp() {
     }, { enableHighAccuracy: true, maximumAge: 1500, timeout: 12000 })
 
     return () => navigator.geolocation.clearWatch(watchId)
-  }, [navigationDestination])
+  }, [navigationDestination, compassEnabled, voiceEnabled])
 
   const stopNavigation = () => {
+    void submitRouteObservation()
     setNavigationDestination(null)
     setNavigationStatus(null)
     setRouteCoordinates([])
     setRouteSummary(null)
+    routeCoordinatesRef.current = []
+    routeProgressIndexRef.current = 0
+    lastGpsFixRef.current = null
     reroutingRef.current = false
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel()
   }
@@ -608,8 +751,14 @@ export default function CampusMapApp() {
       {routeSummary && routeCoordinates.length > 1 && (
         <div className="absolute inset-x-0 top-[7.5rem] z-[1000] mx-auto w-fit max-w-[92%]">
           <div className="flex items-center gap-2 rounded-full border bg-white/95 px-4 py-2 text-xs font-semibold shadow-lg">
-            <Navigation className="h-4 w-4 text-primary" />
+            <div className="relative grid h-10 w-10 shrink-0 place-items-center rounded-full border bg-white text-[8px] font-bold text-stone-500">
+              <span className="absolute top-0.5">N</span><span className="absolute right-1 top-1/2 -translate-y-1/2">E</span><span className="absolute bottom-0.5">S</span><span className="absolute left-1 top-1/2 -translate-y-1/2">W</span>
+              <Navigation className="h-4 w-4 text-primary" style={{ transform: `rotate(${headingDegrees ?? 0}deg)` }} />
+            </div>
             {navigationStatus === 'rerouting' ? 'Recalculating route…' : navigationDestination ? `Navigating to ${navigationDestination.name}` : 'Walking route'} · {formatDistance(routeSummary.distance)} · {Math.max(1, Math.round(routeSummary.duration / 60))} min
+            {headingDegrees !== null && <span className="rounded-full bg-teal-50 px-2 py-1 text-[10px] font-bold text-teal-800">{cardinalDirection(headingDegrees)} · {Math.round(headingDegrees)}°</span>}
+            {!compassEnabled && <button onClick={() => void enableCompass()} className="rounded-full bg-muted px-2 py-1 text-[10px]">Enable compass</button>}
+            <button onClick={() => setVoiceEnabled((value) => { const next = !value; if (!next && 'speechSynthesis' in window) window.speechSynthesis.cancel(); return next })} aria-label={voiceEnabled ? 'Mute voice navigation' : 'Enable voice navigation'} className="ml-1">{voiceEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}</button>
             <button onClick={stopNavigation} aria-label="Stop navigation" className="ml-1"><X className="h-4 w-4" /></button>
           </div>
         </div>
@@ -795,6 +944,20 @@ export default function CampusMapApp() {
           )}
         </DrawerContent>
       </Drawer>
+
+
+      <Dialog open={routeConsentOpen} onOpenChange={(open) => { if (!open && pendingRouteDestination) { setRouteConsentOpen(false); setRouteLearningConsent(false); routeLearningConsentRef.current = false; const destination = pendingRouteDestination; setPendingRouteDestination(null); void buildRoute(destination, undefined, true) } else setRouteConsentOpen(open) }}>
+        <DialogContent className="max-w-sm rounded-2xl">
+          <DialogHeader>
+            <DialogTitle>Help improve EKSU walking routes?</DialogTitle>
+            <DialogDescription>If you opt in, EKSU Map will share a short, anonymous GPS trace only when you walk away from the mapped route during this navigation. It will not include your name or account. Similar suggestions from at least two different sessions will be sent to the admin for verification. You can decline and still use navigation.</DialogDescription>
+          </DialogHeader>
+          <div className="flex gap-2 pt-2">
+            <Button variant="outline" className="flex-1" onClick={() => { setRouteConsentOpen(false); setRouteLearningConsent(false); routeLearningConsentRef.current = false; const destination = pendingRouteDestination; setPendingRouteDestination(null); if (destination) void buildRoute(destination, undefined, true) }}>No, thanks</Button>
+            <Button className="flex-1" onClick={() => { setRouteConsentOpen(false); setRouteLearningConsent(true); routeLearningConsentRef.current = true; const destination = pendingRouteDestination; setPendingRouteDestination(null); if (destination) void buildRoute(destination, undefined, true) }}>Share anonymous paths</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={shareAfterLocateOpen} onOpenChange={setShareAfterLocateOpen}>
         <DialogContent className="max-w-sm rounded-2xl">
