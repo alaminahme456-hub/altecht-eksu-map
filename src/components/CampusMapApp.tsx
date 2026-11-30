@@ -331,6 +331,7 @@ export default function CampusMapApp() {
         accuracy: position.coords.accuracy,
       }
       setUserPos(current)
+      if (typeof position.coords.heading === 'number' && Number.isFinite(position.coords.heading) && position.coords.speed !== null && position.coords.speed > 0.8) setDeviceHeading(position.coords.heading)
       if (learnPathsConsentRef.current && current.accuracy <= 25) {
         const previous = tracePointsRef.current[tracePointsRef.current.length - 1]
         if (!previous || haversineMeters(previous[0], previous[1], current.lat, current.lng) >= 8) {
@@ -345,6 +346,10 @@ export default function CampusMapApp() {
 
       const remaining = haversineMeters(current.lat, current.lng, destination.lat, destination.lng)
       if (remaining <= 18) {
+        if (learnPathsConsentRef.current && tracePointsRef.current.length >= 4) {
+          void fetch('/api/path-suggestions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ coordinates: tracePointsRef.current }), keepalive: true }).catch(() => {})
+        }
+        tracePointsRef.current = []
         setNavigationDestination(null)
         setNavigationStatus(null)
         setRouteCoordinates([])
@@ -405,6 +410,16 @@ export default function CampusMapApp() {
 
     return () => navigator.geolocation.clearWatch(watchId)
   }, [navigationDestination])
+
+  const requestCompass = async () => {
+    const Orientation = DeviceOrientationEvent as typeof DeviceOrientationEvent & { requestPermission?: () => Promise<string> }
+    if (typeof Orientation.requestPermission === 'function') {
+      try {
+        const permission = await Orientation.requestPermission()
+        if (permission !== 'granted') setGeoError('Compass permission was not granted. GPS direction will still work while moving.')
+      } catch { setGeoError('Compass is unavailable. GPS direction will still work while moving.') }
+    }
+  }
 
   const stopNavigation = () => {
     if (learnPathsConsentRef.current && tracePointsRef.current.length >= 4) {
@@ -690,7 +705,7 @@ export default function CampusMapApp() {
           <div className="flex items-center gap-2 rounded-full border bg-white/95 px-4 py-2 text-xs font-semibold shadow-lg">
             <Navigation className="h-4 w-4 text-primary" />
             {navigationStatus === 'rerouting' ? 'Recalculating route…' : navigationDestination ? `Navigating to ${navigationDestination.name}` : 'Walking route'} · {deviceHeading !== null ? cardinalDirection(deviceHeading) : 'GPS guidance'} · {formatDistance(routeSummary.distance)}
-            <label className="ml-2 flex items-center gap-1 text-[10px] font-normal"><input type="checkbox" checked={voiceGuidance} onChange={(e) => setVoiceGuidance(e.target.checked)} /> Voice</label><label className="flex items-center gap-1 text-[10px] font-normal"><input type="checkbox" checked={learnPathsConsent} onChange={(e) => setLearnPathsConsent(e.target.checked)} /> Help map paths</label><button onClick={stopNavigation} aria-label="Stop navigation" className="ml-1"><X className="h-4 w-4" /></button>
+            <button onClick={() => void requestCompass()} className="ml-1 text-[10px] font-semibold underline">Compass</button><label className="ml-2 flex items-center gap-1 text-[10px] font-normal"><input type="checkbox" checked={voiceGuidance} onChange={(e) => setVoiceGuidance(e.target.checked)} /> Voice</label><label className="flex items-center gap-1 text-[10px] font-normal"><input type="checkbox" checked={learnPathsConsent} onChange={(e) => setLearnPathsConsent(e.target.checked)} /> Help map paths</label><button onClick={stopNavigation} aria-label="Stop navigation" className="ml-1"><X className="h-4 w-4" /></button>
           </div>
         </div>
       )}
