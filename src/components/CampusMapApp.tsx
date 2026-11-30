@@ -35,7 +35,7 @@ import { CATEGORIES, categoryMeta } from '@/lib/categories'
 import { EKSU_CAMPUS_CENTER, formatDistance, haversineMeters, pathLengthMeters } from '@/lib/geo'
 import type { LocationDTO } from '@/lib/types'
 import { routeOnRecordedPaths } from '@/lib/path-routing'
-import { bearingDegrees, cardinalDirection, remainingRoute, turnDelta } from '@/lib/route-progress'
+import { bearingDegrees, cardinalDirection, distanceAlongRoute, projectOntoRoute, remainingRoute, turnDelta } from '@/lib/route-progress'
 import type { FlyTarget, MapCoreProps } from '@/components/map/MapCore'
 import SurveyPanel from '@/components/map/SurveyPanel'
 import CommunityPanel from '@/components/map/CommunityPanel'
@@ -342,7 +342,11 @@ export default function CampusMapApp() {
       // Ignore noisy fixes so a weak GPS signal does not trigger false reroutes.
       if (current.accuracy > 35) return
       const fullRoute = routeCoordinatesRef.current
-      if (fullRoute.length > 1) setDisplayRouteCoordinates(remainingRoute(current, fullRoute))
+      if (fullRoute.length > 1) {
+        const remainingLine = remainingRoute(current, fullRoute)
+        setDisplayRouteCoordinates(remainingLine)
+        setRouteSummary({ distance: distanceAlongRoute(remainingLine), duration: distanceAlongRoute(remainingLine) / 1.25 })
+      }
 
       const remaining = haversineMeters(current.lat, current.lng, destination.lat, destination.lng)
       if (remaining <= 18) {
@@ -398,7 +402,13 @@ export default function CampusMapApp() {
         lastOffRouteAlertRef.current = now
         reroutingRef.current = true
         setNavigationStatus('rerouting')
-        speakNavigation('You are off route. Recalculating.')
+        const projection = projectOntoRoute(current, routeCoordinatesRef.current)
+        const routeBearing = projection ? bearingDegrees(current, { lat: projection.point[0], lng: projection.point[1] }) : null
+        const returnTurn = routeBearing !== null && gpsHeading !== null && gpsHeading !== undefined
+          ? turnDelta(gpsHeading, routeBearing) : null
+        const returnInstruction = returnTurn === null ? 'You have left the route. Recalculating.' :
+          `You have left the route. Turn ${returnTurn > 0 ? 'right' : 'left'} to return to your route. Recalculating.`
+        speakNavigation(returnInstruction)
         void buildRoute(destination, current).finally(() => {
           reroutingRef.current = false
           setNavigationStatus('active')
