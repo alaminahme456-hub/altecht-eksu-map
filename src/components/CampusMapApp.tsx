@@ -73,20 +73,12 @@ export default function CampusMapApp() {
   const [displayRouteCoordinates, setDisplayRouteCoordinates] = useState<[number, number][]>([])
   const [deviceHeading, setDeviceHeading] = useState<number | null>(null)
   const [voiceGuidance, setVoiceGuidance] = useState(true)
-  const [learnPathsConsent, setLearnPathsConsent] = useState(false)
   const tracePointsRef = useRef<[number, number][]>([])
   const lastGuidanceRef = useRef<{ message: string; at: number }>({ message: '', at: 0 })
   const deviceHeadingRef = useRef<number | null>(null)
   const voiceGuidanceRef = useRef(true)
-  const learnPathsConsentRef = useRef(false)
   deviceHeadingRef.current = deviceHeading
   voiceGuidanceRef.current = voiceGuidance
-  learnPathsConsentRef.current = learnPathsConsent
-
-  // Revoking consent immediately discards any unsent GPS trace from this trip.
-  useEffect(() => {
-    if (!learnPathsConsent) tracePointsRef.current = []
-  }, [learnPathsConsent])
   const [routeSummary, setRouteSummary] = useState<{ distance: number; duration: number } | null>(null)
   const [routeLoading, setRouteLoading] = useState(false)
   const [routeError, setRouteError] = useState<string | null>(null)
@@ -234,7 +226,7 @@ export default function CampusMapApp() {
       if (recordedRoute) {
         setRouteCoordinates(recordedRoute.coordinates)
         setDisplayRouteCoordinates(recordedRoute.coordinates)
-        tracePointsRef.current = []
+        if (!navigationDestination || navigationDestination.id !== destination.id) tracePointsRef.current = []
         setRouteSummary({ distance: recordedRoute.distance, duration: recordedRoute.distance / 1.25 })
         routeCoordinatesRef.current = recordedRoute.coordinates
         reroutingRef.current = false
@@ -262,7 +254,7 @@ export default function CampusMapApp() {
       if (route.length < 2) throw new Error('The walking route could not be drawn.')
       setRouteCoordinates(route)
       setDisplayRouteCoordinates(route)
-      tracePointsRef.current = []
+      if (!navigationDestination || navigationDestination.id !== destination.id) tracePointsRef.current = []
       routeCoordinatesRef.current = route
       setRouteSummary({ distance: Number(data.trip.summary.length) * 1000, duration: Number(data.trip.summary.time) })
       reroutingRef.current = false
@@ -285,6 +277,16 @@ export default function CampusMapApp() {
   routeCoordinatesRef.current = routeCoordinates
 
   const nowForGuidance = () => Date.now()
+
+  const submitPathSuggestion = () => {
+    const coordinates = tracePointsRef.current
+    tracePointsRef.current = []
+    if (coordinates.length < 4) return
+    void fetch('/api/path-suggestions', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ coordinates }), keepalive: true,
+    }).catch(() => {})
+  }
 
   const speakNavigation = (message: string) => {
     if (!voiceGuidanceRef.current || typeof window === 'undefined' || !('speechSynthesis' in window)) return
@@ -337,13 +339,6 @@ export default function CampusMapApp() {
       }
       setUserPos(current)
       if (typeof position.coords.heading === 'number' && Number.isFinite(position.coords.heading) && position.coords.speed !== null && position.coords.speed > 0.8) setDeviceHeading(position.coords.heading)
-      if (learnPathsConsentRef.current && current.accuracy <= 25) {
-        const previous = tracePointsRef.current[tracePointsRef.current.length - 1]
-        if (!previous || haversineMeters(previous[0], previous[1], current.lat, current.lng) >= 8) {
-          tracePointsRef.current.push([current.lat, current.lng])
-          if (tracePointsRef.current.length > 500) tracePointsRef.current.shift()
-        }
-      }
       // Ignore noisy fixes so a weak GPS signal does not trigger false reroutes.
       if (current.accuracy > 35) return
       const fullRoute = routeCoordinatesRef.current
@@ -355,9 +350,7 @@ export default function CampusMapApp() {
 
       const remaining = haversineMeters(current.lat, current.lng, destination.lat, destination.lng)
       if (remaining <= 18) {
-        if (learnPathsConsentRef.current && tracePointsRef.current.length >= 4) {
-          void fetch('/api/path-suggestions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ coordinates: tracePointsRef.current }), keepalive: true }).catch(() => {})
-        }
+        submitPathSuggestion()
         tracePointsRef.current = []
         setNavigationDestination(null)
         setNavigationStatus(null)
@@ -371,6 +364,20 @@ export default function CampusMapApp() {
       const route = routeCoordinatesRef.current
       const projection = projectOntoRoute(current, route)
       const offRouteBy = projection?.distance ?? distanceToRouteMeters(current, route)
+
+      // Only retain accurate GPS samples while the user is materially away from the
+      // displayed route. This captures plausible missing footpaths without submitting
+      // every ordinary journey as a duplicate campus path.
+      if (current.accuracy <= 25 && offRouteBy > 22) {
+        const previous = tracePointsRef.current[tracePointsRef.current.length - 1]
+        if (!previous || haversineMeters(previous[0], previous[1], current.lat, current.lng) >= 8) {
+          tracePointsRef.current.push([current.lat, current.lng])
+          if (tracePointsRef.current.length > 500) tracePointsRef.current.shift()
+        }
+      } else if (offRouteBy <= 22 && tracePointsRef.current.length >= 4) {
+        submitPathSuggestion()
+      }
+
       const nextIndex = projection?.nextIndex ?? -1
       const nextPoint = nextIndex > 0 ? route[nextIndex] : undefined
       const gpsHeading = typeof position.coords.heading === 'number' && Number.isFinite(position.coords.heading) && position.coords.speed !== null && position.coords.speed > 0.8
@@ -437,12 +444,7 @@ export default function CampusMapApp() {
   }
 
   const stopNavigation = () => {
-    if (learnPathsConsentRef.current && tracePointsRef.current.length >= 4) {
-      void fetch('/api/path-suggestions', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ coordinates: tracePointsRef.current }), keepalive: true,
-      }).catch(() => {})
-    }
+    submitPathSuggestion()
     tracePointsRef.current = []
     setNavigationDestination(null)
     setNavigationStatus(null)
@@ -720,9 +722,11 @@ export default function CampusMapApp() {
           <div className="flex w-full flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-2xl border bg-white/95 px-3 py-2 text-xs font-semibold shadow-lg">
             <Navigation className="h-4 w-4 text-primary" />
             {navigationStatus === 'rerouting' ? 'Recalculating route…' : navigationDestination ? `Navigating to ${navigationDestination.name}` : 'Walking route'} · {deviceHeading !== null ? cardinalDirection(deviceHeading) : 'GPS guidance'} · {formatDistance(routeSummary.distance)}
-            <button onClick={() => void requestCompass()} className="ml-1 text-[10px] font-semibold underline">Compass</button><label className="ml-2 flex items-center gap-1 text-[10px] font-normal"><input type="checkbox" checked={voiceGuidance} onChange={(e) => setVoiceGuidance(e.target.checked)} /> Voice</label><label title="When enabled, this trip’s GPS path geometry is sent for administrator review when you stop or arrive. No name or account details are sent." className="flex items-center gap-1 text-[10px] font-normal"><input type="checkbox" checked={learnPathsConsent} onChange={(e) => setLearnPathsConsent(e.target.checked)} /> Share anonymous path</label><button onClick={stopNavigation} aria-label="Stop navigation" className="ml-1"><X className="h-4 w-4" /></button>
+            <button onClick={() => void requestCompass()} className="ml-1 text-[10px] font-semibold underline">Compass</button><label className="ml-2 flex items-center gap-1 text-[10px] font-normal"><input type="checkbox" checked={voiceGuidance} onChange={(e) => setVoiceGuidance(e.target.checked)} /> Voice</label><button onClick={stopNavigation} aria-label="Stop navigation" className="ml-1"><X className="h-4 w-4" /></button>
           </div>
         </div>
+      )}
+        <p className="mx-auto mt-1 w-fit max-w-[92%] rounded-lg bg-white/90 px-2.5 py-1 text-center text-[10px] text-stone-600 shadow-sm">While navigation is active, anonymous GPS deviations may be used to suggest missing campus paths. An administrator must approve every suggestion before it appears on the map.</p>
       )}
 
       {(geoError || routeError) && (
