@@ -82,6 +82,11 @@ export default function CampusMapApp() {
   deviceHeadingRef.current = deviceHeading
   voiceGuidanceRef.current = voiceGuidance
   learnPathsConsentRef.current = learnPathsConsent
+
+  // Revoking consent immediately discards any unsent GPS trace from this trip.
+  useEffect(() => {
+    if (!learnPathsConsent) tracePointsRef.current = []
+  }, [learnPathsConsent])
   const [routeSummary, setRouteSummary] = useState<{ distance: number; duration: number } | null>(null)
   const [routeLoading, setRouteLoading] = useState(false)
   const [routeError, setRouteError] = useState<string | null>(null)
