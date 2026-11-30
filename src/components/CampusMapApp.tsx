@@ -364,9 +364,10 @@ export default function CampusMapApp() {
       }
 
       const route = routeCoordinatesRef.current
-      const offRouteBy = distanceToRouteMeters(current, route)
-      const nextIndex = route.findIndex((point, index) => index > 0 && haversineMeters(current.lat, current.lng, point[0], point[1]) < 80)
-      const nextPoint = nextIndex > 0 ? route[nextIndex] : route[Math.min(1, route.length - 1)]
+      const projection = projectOntoRoute(current, route)
+      const offRouteBy = projection?.distance ?? distanceToRouteMeters(current, route)
+      const nextIndex = projection?.nextIndex ?? -1
+      const nextPoint = nextIndex > 0 ? route[nextIndex] : undefined
       const gpsHeading = typeof position.coords.heading === 'number' && Number.isFinite(position.coords.heading) && position.coords.speed !== null && position.coords.speed > 0.8
         ? position.coords.heading
         : deviceHeadingRef.current
@@ -402,7 +403,6 @@ export default function CampusMapApp() {
         lastOffRouteAlertRef.current = now
         reroutingRef.current = true
         setNavigationStatus('rerouting')
-        const projection = projectOntoRoute(current, routeCoordinatesRef.current)
         const routeBearing = projection ? bearingDegrees(current, { lat: projection.point[0], lng: projection.point[1] }) : null
         const returnTurn = routeBearing !== null && gpsHeading !== null && gpsHeading !== undefined
           ? turnDelta(gpsHeading, routeBearing) : null
