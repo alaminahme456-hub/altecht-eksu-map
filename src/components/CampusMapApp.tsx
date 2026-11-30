@@ -76,6 +76,12 @@ export default function CampusMapApp() {
   const [learnPathsConsent, setLearnPathsConsent] = useState(false)
   const tracePointsRef = useRef<[number, number][]>([])
   const lastGuidanceRef = useRef<{ message: string; at: number }>({ message: '', at: 0 })
+  const deviceHeadingRef = useRef<number | null>(null)
+  const voiceGuidanceRef = useRef(true)
+  const learnPathsConsentRef = useRef(false)
+  deviceHeadingRef.current = deviceHeading
+  voiceGuidanceRef.current = voiceGuidance
+  learnPathsConsentRef.current = learnPathsConsent
   const [routeSummary, setRouteSummary] = useState<{ distance: number; duration: number } | null>(null)
   const [routeLoading, setRouteLoading] = useState(false)
   const [routeError, setRouteError] = useState<string | null>(null)
@@ -276,7 +282,7 @@ export default function CampusMapApp() {
   const nowForGuidance = () => Date.now()
 
   const speakNavigation = (message: string) => {
-    if (!voiceGuidance || typeof window === 'undefined' || !('speechSynthesis' in window)) return
+    if (!voiceGuidanceRef.current || typeof window === 'undefined' || !('speechSynthesis' in window)) return
     window.speechSynthesis.cancel()
     const speech = new SpeechSynthesisUtterance(message)
     speech.lang = 'en-NG'
@@ -325,7 +331,7 @@ export default function CampusMapApp() {
         accuracy: position.coords.accuracy,
       }
       setUserPos(current)
-      if (learnPathsConsent && current.accuracy <= 25) {
+      if (learnPathsConsentRef.current && current.accuracy <= 25) {
         const previous = tracePointsRef.current[tracePointsRef.current.length - 1]
         if (!previous || haversineMeters(previous[0], previous[1], current.lat, current.lng) >= 8) {
           tracePointsRef.current.push([current.lat, current.lng])
@@ -354,7 +360,7 @@ export default function CampusMapApp() {
       const nextPoint = nextIndex > 0 ? route[nextIndex] : route[Math.min(1, route.length - 1)]
       const gpsHeading = typeof position.coords.heading === 'number' && Number.isFinite(position.coords.heading) && position.coords.speed !== null && position.coords.speed > 0.8
         ? position.coords.heading
-        : deviceHeading
+        : deviceHeadingRef.current
       if (nextPoint && gpsHeading !== null && gpsHeading !== undefined) {
         const desired = bearingDegrees(current, { lat: nextPoint[0], lng: nextPoint[1] })
         const delta = Math.abs(turnDelta(gpsHeading, desired))
@@ -401,7 +407,7 @@ export default function CampusMapApp() {
   }, [navigationDestination])
 
   const stopNavigation = () => {
-    if (learnPathsConsent && tracePointsRef.current.length >= 4) {
+    if (learnPathsConsentRef.current && tracePointsRef.current.length >= 4) {
       void fetch('/api/path-suggestions', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ coordinates: tracePointsRef.current }), keepalive: true,
