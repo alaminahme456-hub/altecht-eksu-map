@@ -206,6 +206,9 @@ export default function CampusMapApp() {
     destination: LocationDTO,
     originOverride?: { lat: number; lng: number; accuracy?: number }
   ) => {
+    // Starting navigation is a user gesture, so request compass permission here
+    // on platforms such as iOS that require an explicit gesture for orientation.
+    void requestCompass()
     let origin = originOverride ?? userPos
     setRouteError(null)
     if (!origin) {
