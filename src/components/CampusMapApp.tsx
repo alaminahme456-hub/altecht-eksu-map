@@ -570,6 +570,7 @@ export default function CampusMapApp() {
         userPos={userPos}
         routeCoordinates={navigationDestination ? displayRouteCoordinates : routeCoordinates}
         navigationActive={!!navigationDestination}
+        heading={deviceHeading}
         basemap={basemap}
         flyTarget={flyTarget}
         onMapReady={(m) => (mapRef.current = m)}
