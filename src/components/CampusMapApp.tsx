@@ -233,6 +233,7 @@ export default function CampusMapApp() {
         routeCoordinatesRef.current = recordedRoute.coordinates
         reroutingRef.current = false
         lastOffRouteAlertRef.current = 0
+        setGpsHeading(null)
         setNavigationDestination(destination)
         setNavigationStatus('active')
         // On first navigation, frame the user's actual starting position. During reroutes,
@@ -261,6 +262,7 @@ export default function CampusMapApp() {
       setRouteSummary({ distance: Number(data.trip.summary.length) * 1000, duration: Number(data.trip.summary.time) })
       reroutingRef.current = false
       lastOffRouteAlertRef.current = 0
+      setGpsHeading(null)
       setNavigationDestination(destination)
       setNavigationStatus('active')
       // Start navigation at the user's GPS fix; later reroutes must not pull the
@@ -360,6 +362,7 @@ export default function CampusMapApp() {
         submitPathSuggestion()
         tracePointsRef.current = []
         setNavigationDestination(null)
+        setGpsHeading(null)
         setNavigationStatus(null)
         setRouteCoordinates([])
         setDisplayRouteCoordinates([])
@@ -454,6 +457,7 @@ export default function CampusMapApp() {
     submitPathSuggestion()
     tracePointsRef.current = []
     setNavigationDestination(null)
+    setGpsHeading(null)
     setNavigationStatus(null)
     setRouteCoordinates([])
     setDisplayRouteCoordinates([])
