@@ -71,7 +71,9 @@ export default function CampusMapApp() {
   const [directionPickerOpen, setDirectionPickerOpen] = useState(false)
   const [routeCoordinates, setRouteCoordinates] = useState<[number, number][]>([])
   const [displayRouteCoordinates, setDisplayRouteCoordinates] = useState<[number, number][]>([])
-  const [deviceHeading, setDeviceHeading] = useState<number | null>(null)
+  const [compassHeading, setCompassHeading] = useState<number | null>(null)
+  const [gpsHeading, setGpsHeading] = useState<number | null>(null)
+  const deviceHeading = gpsHeading ?? compassHeading
   const [voiceGuidance, setVoiceGuidance] = useState(true)
   const tracePointsRef = useRef<[number, number][]>([])
   const lastGuidanceRef = useRef<{ message: string; at: number }>({ message: '', at: 0 })
@@ -204,6 +206,9 @@ export default function CampusMapApp() {
     destination: LocationDTO,
     originOverride?: { lat: number; lng: number; accuracy?: number }
   ) => {
+    // Starting navigation is a user gesture, so request compass permission here
+    // on platforms such as iOS that require an explicit gesture for orientation.
+    void requestCompass()
     let origin = originOverride ?? userPos
     setRouteError(null)
     if (!origin) {
@@ -231,6 +236,7 @@ export default function CampusMapApp() {
         routeCoordinatesRef.current = recordedRoute.coordinates
         reroutingRef.current = false
         lastOffRouteAlertRef.current = 0
+        setGpsHeading(null)
         setNavigationDestination(destination)
         setNavigationStatus('active')
         // On first navigation, frame the user's actual starting position. During reroutes,
@@ -259,6 +265,7 @@ export default function CampusMapApp() {
       setRouteSummary({ distance: Number(data.trip.summary.length) * 1000, duration: Number(data.trip.summary.time) })
       reroutingRef.current = false
       lastOffRouteAlertRef.current = 0
+      setGpsHeading(null)
       setNavigationDestination(destination)
       setNavigationStatus('active')
       // Start navigation at the user's GPS fix; later reroutes must not pull the
@@ -318,8 +325,8 @@ export default function CampusMapApp() {
     if (typeof window === 'undefined') return
     const onOrientation = (event: DeviceOrientationEvent) => {
       const compass = (event as DeviceOrientationEvent & { webkitCompassHeading?: number }).webkitCompassHeading
-      if (typeof compass === 'number' && Number.isFinite(compass)) setDeviceHeading(compass)
-      else if (typeof event.alpha === 'number' && Number.isFinite(event.alpha)) setDeviceHeading((360 - event.alpha + 360) % 360)
+      if (typeof compass === 'number' && Number.isFinite(compass)) setCompassHeading(compass)
+      else if (typeof event.alpha === 'number' && Number.isFinite(event.alpha)) setCompassHeading((360 - event.alpha + 360) % 360)
     }
     window.addEventListener('deviceorientation', onOrientation, true)
     return () => window.removeEventListener('deviceorientation', onOrientation, true)
@@ -338,7 +345,12 @@ export default function CampusMapApp() {
         accuracy: position.coords.accuracy,
       }
       setUserPos(current)
-      if (typeof position.coords.heading === 'number' && Number.isFinite(position.coords.heading) && position.coords.speed !== null && position.coords.speed > 0.8) setDeviceHeading(position.coords.heading)
+      // Prefer GPS course while the user is actually walking; fall back to the
+      // phone compass when stationary or when GPS course is unavailable.
+      const hasReliableGpsCourse = current.accuracy <= 35 &&
+        typeof position.coords.heading === 'number' && Number.isFinite(position.coords.heading) &&
+        position.coords.speed !== null && position.coords.speed > 0.8
+      setGpsHeading(hasReliableGpsCourse ? position.coords.heading : null)
       // Ignore noisy fixes so a weak GPS signal does not trigger false reroutes.
       if (current.accuracy > 35) return
       const fullRoute = routeCoordinatesRef.current
@@ -353,6 +365,7 @@ export default function CampusMapApp() {
         submitPathSuggestion()
         tracePointsRef.current = []
         setNavigationDestination(null)
+        setGpsHeading(null)
         setNavigationStatus(null)
         setRouteCoordinates([])
         setDisplayRouteCoordinates([])
@@ -447,6 +460,7 @@ export default function CampusMapApp() {
     submitPathSuggestion()
     tracePointsRef.current = []
     setNavigationDestination(null)
+    setGpsHeading(null)
     setNavigationStatus(null)
     setRouteCoordinates([])
     setDisplayRouteCoordinates([])
@@ -570,6 +584,7 @@ export default function CampusMapApp() {
         userPos={userPos}
         routeCoordinates={navigationDestination ? displayRouteCoordinates : routeCoordinates}
         navigationActive={!!navigationDestination}
+        heading={deviceHeading}
         basemap={basemap}
         flyTarget={flyTarget}
         onMapReady={(m) => (mapRef.current = m)}

@@ -7,6 +7,8 @@
  * coordinates — nothing is positioned arbitrarily.
  */
 import 'leaflet/dist/leaflet.css'
+import 'leaflet'
+import '@tomickigrzegorz/leaflet-rotate'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import L from 'leaflet'
 import {
@@ -36,6 +38,7 @@ export type MapCoreProps = {
   sharedLocation: { lat: number; lng: number } | null
   routeCoordinates: [number, number][]
   navigationActive: boolean
+  heading: number | null
   basemap: 'illustrated' | 'osm'
   flyTarget: FlyTarget
   onMapReady?: (map: L.Map) => void
@@ -171,6 +174,29 @@ function LocationLabels({
   )
 }
 
+function HeadingUpController({ active, heading }: { active: boolean; heading: number | null }) {
+  const map = useMap()
+
+  useEffect(() => {
+    if (active && heading !== null && Number.isFinite(heading)) {
+      // Heading is degrees clockwise from north. The plugin turns the map by
+      // the inverse bearing so the user's current direction remains at screen-top.
+      map.setHeading(heading, { ease: 0.18, deadzone: 1.2 })
+      return
+    }
+
+    if (!active) {
+      map.stopHeadingUp()
+      map.setBearing(0)
+    } else {
+      // Keep the last stable orientation briefly if a sensor reading is missing.
+      map.stopHeadingUp()
+    }
+  }, [active, heading, map])
+
+  return null
+}
+
 function FollowUserController({ userPos, active }: { userPos: UserPos; active: boolean }) {
   const map = useMap()
   const previous = useRef<UserPos>(null)
@@ -206,6 +232,7 @@ export default function MapCore({
   sharedLocation,
   routeCoordinates,
   navigationActive,
+  heading,
   basemap,
   flyTarget,
   onMapReady,
@@ -232,6 +259,11 @@ export default function MapCore({
       minZoom={12}
       maxZoom={20}
       zoomControl={false}
+      rotate={true}
+      rotateControl={false}
+      dragRotate={false}
+      touchRotate={false}
+      shiftKeyRotate={false}
       className="relative z-0 h-full w-full"
       ref={(m) => {
         if (m && onMapReady) onMapReady(m)
@@ -258,6 +290,7 @@ export default function MapCore({
       <FlyController target={flyTarget} />
       <ClickHandler onSelect={onSelect} />
       <FollowUserController userPos={userPos} active={navigationActive} />
+      <HeadingUpController active={navigationActive} heading={heading} />
       <LocationLabels locations={points} selectedId={selectedId} />
 
       {/* Approximate campus envelope — orientation aid, NOT a surveyed boundary */}
