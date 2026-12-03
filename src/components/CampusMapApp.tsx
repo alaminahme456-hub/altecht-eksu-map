@@ -54,6 +54,16 @@ const MapCore = dynamic(() => import('@/components/map/MapCore'), {
   ),
 })
 
+// Circular low-pass filter smooths bearings across the 0°/360° boundary.
+function smoothBearing(previous: number | null, next: number, factor: number) {
+  const normalized = ((next % 360) + 360) % 360
+  if (previous === null || !Number.isFinite(previous)) return normalized
+  const delta = ((normalized - previous + 540) % 360) - 180
+  // Suppress tiny sensor jitter while keeping real turns responsive.
+  if (Math.abs(delta) < 1.2) return previous
+  return (previous + delta * factor + 360) % 360
+}
+
 export default function CampusMapApp() {
   const [locations, setLocations] = useState<LocationDTO[]>([])
   const [loading, setLoading] = useState(true)
@@ -325,8 +335,12 @@ export default function CampusMapApp() {
     if (typeof window === 'undefined') return
     const onOrientation = (event: DeviceOrientationEvent) => {
       const compass = (event as DeviceOrientationEvent & { webkitCompassHeading?: number }).webkitCompassHeading
-      if (typeof compass === 'number' && Number.isFinite(compass)) setCompassHeading(compass)
-      else if (typeof event.alpha === 'number' && Number.isFinite(event.alpha)) setCompassHeading((360 - event.alpha + 360) % 360)
+      if (typeof compass === 'number' && Number.isFinite(compass)) {
+        setCompassHeading((previous) => smoothBearing(previous, compass, 0.16))
+      } else if (typeof event.alpha === 'number' && Number.isFinite(event.alpha)) {
+        const heading = (360 - event.alpha + 360) % 360
+        setCompassHeading((previous) => smoothBearing(previous, heading, 0.16))
+      }
     }
     window.addEventListener('deviceorientation', onOrientation, true)
     return () => window.removeEventListener('deviceorientation', onOrientation, true)
@@ -350,7 +364,11 @@ export default function CampusMapApp() {
       const hasReliableGpsCourse = current.accuracy <= 35 &&
         typeof position.coords.heading === 'number' && Number.isFinite(position.coords.heading) &&
         position.coords.speed !== null && position.coords.speed > 0.8
-      setGpsHeading(hasReliableGpsCourse ? position.coords.heading : null)
+      if (hasReliableGpsCourse) {
+        setGpsHeading((previous) => smoothBearing(previous, position.coords.heading as number, 0.24))
+      } else {
+        setGpsHeading(null)
+      }
       // Ignore noisy fixes so a weak GPS signal does not trigger false reroutes.
       if (current.accuracy > 35) return
       const fullRoute = routeCoordinatesRef.current
